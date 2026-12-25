@@ -679,9 +679,7 @@ export default class AgentStats extends View {
     });
 
     return v_flex().id("agent-stats-chip").size_full().min_h(0).px(10).py(7).gap(4)
-      .justify_between().cursor_pointer()
-      .hover((s) => s.bg(t.hover ?? t.raised))
-      .on_click(() => this.openDashboard())
+      .justify_between()
       .child(h_flex().items_center().justify_between().gap(6)
         .child(h_flex().items_center().gap(5).min_w(0)
           .child(div().text_size(11).font_semibold().text_color(t.foreground).truncate().child("Agent Stats"))

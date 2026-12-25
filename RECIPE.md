@@ -6,7 +6,7 @@ A read-only usage, cost, activity and 12-week heatmap dashboard for Herdr coding
 
 ## What you see
 
-- **Sidebar chip (`props: { chip: true }`, recommended `size: { px: 112 }`, `min: 72`, `max: 240`):** a compact Today card — total tokens, cost, turn/session count, current streak (`Nd`), and a 7-day mini stacked bar chart colored by source. Clicking anywhere on the chip — including the `↗` button (`ast-chip-open`, which handles the click explicitly with `stopPropagation`) — calls `mod.open` for `agent-stats` and opens the detail window.
+- **Sidebar chip (`props: { chip: true }`, recommended `size: { px: 112 }`, `min: 72`, `max: 240`):** a compact Today card — total tokens, cost, turn/session count, current streak (`Nd`), and a 7-day mini stacked bar chart colored by source. Clicking the `↗` button (`ast-chip-open`, the chip's only click action) calls `mod.open` for `agent-stats` and opens the detail window; clicking anywhere else on the chip does nothing.
 - **Side panel (`props: { panel: true }`):** the full dashboard without window chrome (no `×`/Esc close, no overlay background). The tab bar's panel button toggles it; scanning pauses while the block is not visible in the active layout.
 - **Window overlay (`mod.open:agent-stats`, key `agent-stats-window`, `840×680`, `place: "none"`):**
   - **Header:** `Agent Stats` title, live range summary (`<tokens> tok · ~$<cost> · <N> sess`), refresh button `↻`, and `×` close in window mode.
@@ -54,5 +54,5 @@ A read-only usage, cost, activity and 12-week heatmap dashboard for Herdr coding
 1. `npm test` passes 12/12 in `herdr-agent-stats/`.
 2. `herdr-app check ~/.config/herdr-app/mods/agent-stats` reports `check passed` (and `herdr-app status` shows no new mod errors).
 3. `herdr-app do mod.open '{"name":"agent-stats"}'` opens the 840×680 window showing non-empty totals or source-specific guidance; range tabs, source pills, Overview/Models/Projects/Sessions tabs, heatmap tooltip, and refresh all respond; `Esc`/`×` closes it.
-4. If a layout block is mounted with `props: { chip: true }` (or `panel: true`), the sidebar chip renders Today's tokens/cost/streak and 7d bars, clicking the chip opens the window, and `Show terminal` on a matching session jumps to the live pane.
+4. If a layout block is mounted with `props: { chip: true }` (or `panel: true`), the sidebar chip renders Today's tokens/cost/streak and 7d bars, only the `↗` button opens the window (other chip clicks do nothing), and `Show terminal` on a matching session jumps to the live pane.
 5. With `cmd-shift-y` merged into `~/.config/herdr-app/keys.json`, `Cmd+Shift+Y` opens the dashboard.

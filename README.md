@@ -26,7 +26,7 @@ Or paste the link into Herdr's mod manager: `herdr.dev/mods/JeongSoonMin/herdr-a
 
 1. Copy `mods/agent-stats/` → `~/.config/herdr-app/mods/agent-stats/`
 2. The mod is `place: "none"` — it opens via command palette (*Open agent stats*) or anywhere a layout mounts it:
-   - **Sidebar chip** (compact Today card + 7d mini stacked bars, clicks open the window):
+   - **Sidebar chip** (compact Today card + 7d mini stacked bars; only the `↗` button opens the window):
      ```json
      {
        "id": "agent-stats",
