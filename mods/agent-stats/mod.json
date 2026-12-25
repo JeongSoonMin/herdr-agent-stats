@@ -1,0 +1,18 @@
+{
+  "place": "none",
+  "title": "Agent Stats",
+  "overlay": {
+    "kind": "window",
+    "key": "agent-stats-window",
+    "width": 840,
+    "height": 680
+  },
+  "palette": [
+    {
+      "title": "Open agent stats",
+      "command": "mod.open",
+      "args": { "name": "agent-stats" },
+      "words": "agent-stats stats usage cost tokens heatmap streak recap activity dashboard opencode claude codex hermes antigravity agy 통계 사용량 토큰 비용 히트맵 리캡 대시보드"
+    }
+  ]
+}
