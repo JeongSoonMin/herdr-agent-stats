@@ -6,7 +6,7 @@ A read-only usage, cost, activity and 12-week heatmap dashboard for Herdr coding
 
 ## What you see
 
-- **Sidebar chip (`props: { chip: true }`, recommended `size: { px: 112 }`, `min: 72`, `max: 240`):** a compact Today card — total tokens, cost, turn/session count, current streak (`Nd`), and a 7-day mini stacked bar chart colored by source. Clicking anywhere on the chip (or the header) calls `mod.open` for `agent-stats`.
+- **Sidebar chip (`props: { chip: true }`, recommended `size: { px: 112 }`, `min: 72`, `max: 240`):** a compact Today card — total tokens, cost, turn/session count, current streak (`Nd`), and a 7-day mini stacked bar chart colored by source. Clicking anywhere on the chip — including the `↗` button (`ast-chip-open`, which handles the click explicitly with `stopPropagation`) — calls `mod.open` for `agent-stats` and opens the detail window.
 - **Side panel (`props: { panel: true }`):** the full dashboard without window chrome (no `×`/Esc close, no overlay background). The tab bar's panel button toggles it; scanning pauses while the block is not visible in the active layout.
 - **Window overlay (`mod.open:agent-stats`, key `agent-stats-window`, `840×680`, `place: "none"`):**
   - **Header:** `Agent Stats` title, live range summary (`<tokens> tok · ~$<cost> · <N> sess`), refresh button `↻`, and `×` close in window mode.
