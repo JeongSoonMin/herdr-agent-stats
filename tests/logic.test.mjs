@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   normalizeTs, dayKey, addDays, shortHash, baseName, fileUriToPath, parseStatOut,
   estimateCost, totalTokensOf,
-  parseOpenCodeStats, parseHermesStats, parseClaudeTranscriptStats,
+  parseOpenCodeStats, parseOpenCodeStatsAsync, parseHermesStats, parseClaudeTranscriptStats,
   parseCodexTranscriptStats, parseAgyTranscriptStats,
   computeStreak, heatmapLevel, buildHeatmap, aggregateStats, rollupEvents, aggregateRollup, filterSessions,
   matchTerminalForSession, formatTokens, formatInt, formatUsd, formatCompactUsd,
@@ -102,6 +102,34 @@ test("parseOpenCodeStats parses v2 assistant messages, dedupes ids, and joins to
   assert.equal(res.sessions.length, 1);
   assert.equal(res.sessions[0].title, "Refactor auth");
   assert.equal(res.sessions[0].totalTokens, 8250);
+});
+
+test("parseOpenCodeStatsAsync matches the sync parser and yields between batches", async () => {
+  const T = Date.parse("2026-12-25T02:00:00.000Z");
+  const sessions = [{ id: "ses_1", title: "Refactor auth", directory: "/repo/a", dir: "/repo/a", created: T - 60000, updated: T }];
+  const msgs = [];
+  for (let i = 0; i < 20; i++) {
+    msgs.push({
+      id: `m${i}`, sid: "ses_1", type: "assistant", ts: T + i * 1000,
+      data: JSON.stringify({
+        model: { id: "muse-glimmer-1.5-30b", providerID: "splash", variant: "high" },
+        tokens: { input: 100 + i, output: 200, reasoning: 50, cache: { read: 300, write: 0 } },
+        cost: 0,
+      }),
+    });
+  }
+  msgs.push(msgs[0]); // duplicate id, must be deduped across batch boundaries
+  const tools = [{ mid: "m0", cnt: 2 }];
+  let yields = 0;
+  const asyncRes = await parseOpenCodeStatsAsync(msgs, sessions, tools, {
+    batchSize: 5,
+    yieldFn: async () => { yields++; },
+  });
+  const syncRes = parseOpenCodeStats(msgs, sessions, tools);
+  assert.deepEqual(asyncRes, syncRes);
+  assert.equal(asyncRes.events.length, 20);
+  assert.equal(asyncRes.sessions.length, 1);
+  assert.equal(yields, 4); // 5 batches (21 rows) -> yield after each but the last
 });
 
 // --------------------------------------------------------------------- Hermes

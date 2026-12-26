@@ -173,7 +173,17 @@ async function tableColumns(db, table) {
   return new Set(rows.map((r) => String(r?.name ?? "")));
 }
 
-async function loadOpenCode() {
+// Herdr's cx.spawn tasks stop progressing after roughly a second of
+// uninterrupted synchronous work, so long-running parses must yield to the
+// host event loop (via cx.timer.after) between batches.
+function makeYieldFn(cx) {
+  if (!cx?.timer?.after) return null;
+  return () => new Promise((resolve) => {
+    try { cx.timer.after(0, () => resolve()); } catch { resolve(); }
+  });
+}
+
+async function loadOpenCode(yieldFn) {
   const db = `${home()}/.local/share/opencode/opencode.db`;
   const tables = await tableNames(db);
   if (!tables) return { events: [], sessions: [], absent: true };
@@ -217,7 +227,7 @@ ORDER BY ${msgCols.has("time_created") ? "time_created DESC" : "rowid DESC"} LIM
     partSql ? sqliteJson(db, partSql).catch(() => []) : Promise.resolve([]),
   ]);
 
-  const parsed = L.parseOpenCodeStats(msgRows ?? [], sessionsRows ?? [], toolRows ?? []);
+  const parsed = await L.parseOpenCodeStatsAsync(msgRows ?? [], sessionsRows ?? [], toolRows ?? [], { yieldFn });
   return { ...parsed, absent: parsed.events.length === 0 };
 }
 
@@ -274,7 +284,7 @@ async function loadHermes() {
   return { ...parsed, absent: parsed.events.length === 0 };
 }
 
-async function loadClaude() {
+async function loadClaude(yieldFn) {
   const dir = `${home()}/.claude/projects`;
   const files = await scanTranscripts(dir, "*.jsonl", TRANSCRIPT_DAYS, TRANSCRIPT_FILES);
   if (files.length === 0) return { events: [], sessions: [], absent: true };
@@ -298,12 +308,13 @@ async function loadClaude() {
     seen.add(path);
     events.push(...entry.events);
     sessions.push(...entry.sessions);
+    if (yieldFn) await yieldFn();
   }
   for (const p of Array.from(claudeCache.keys())) if (!seen.has(p)) claudeCache.delete(p);
   return { events, sessions, absent: events.length === 0 };
 }
 
-async function loadCodex() {
+async function loadCodex(yieldFn) {
   const dir = `${home()}/.codex/sessions`;
   const files = await scanTranscripts(dir, "*.jsonl", TRANSCRIPT_DAYS, TRANSCRIPT_FILES);
   if (files.length === 0) return { events: [], sessions: [], absent: true };
@@ -325,6 +336,7 @@ async function loadCodex() {
     seen.add(path);
     events.push(...entry.events);
     sessions.push(...entry.sessions);
+    if (yieldFn) await yieldFn();
   }
   for (const p of Array.from(codexCache.keys())) if (!seen.has(p)) codexCache.delete(p);
   return { events, sessions, absent: events.length === 0 };
@@ -351,7 +363,7 @@ async function agyMetadata(base, key) {
   }
 }
 
-async function loadAntigravity() {
+async function loadAntigravity(yieldFn) {
   const base = `${home()}/.gemini/antigravity-cli`;
   const root = `${base}/brain`;
   // Prefer compact transcript.jsonl; fall back to transcript_full.jsonl if none found.
@@ -390,20 +402,22 @@ async function loadAntigravity() {
     for (const s of entry.sessions) {
       sessions.push(s.title === title && s.dir === dir ? s : { ...s, title, dir });
     }
+    if (yieldFn) await yieldFn();
   }
   for (const p of Array.from(agyCache.files.keys())) if (!seen.has(p)) agyCache.files.delete(p);
   return { events, sessions, absent: events.length === 0 };
 }
 
-async function loadAll() {
+async function loadAll(cx) {
   if (loadInFlight) return loadInFlight;
+  const yieldFn = makeYieldFn(cx);
   loadInFlight = (async () => {
     const keys = ["claude", "codex", "antigravity", "opencode", "hermes"];
     const results = await Promise.allSettled([
-      loadClaude(),
-      loadCodex(),
-      loadAntigravity(),
-      loadOpenCode(),
+      loadClaude(yieldFn),
+      loadCodex(yieldFn),
+      loadAntigravity(yieldFn),
+      loadOpenCode(yieldFn),
       loadHermes(),
     ]);
     const events = [];
@@ -423,6 +437,7 @@ async function loadAll() {
     });
     const now = Date.now();
     const rollup = L.rollupEvents(events, now);
+    if (yieldFn) await yieldFn();
     const precomputed = {
       "today:all": L.aggregateRollup(rollup, sessions, { range: "today", source: "all", now }),
       "7d:all": L.aggregateRollup(rollup, sessions, { range: "7d", source: "all", now }),
@@ -588,7 +603,7 @@ export default class AgentStats extends View {
     try { cx.notify(); } catch { /* view gone */ }
     cx.spawn(async (acx) => {
       try {
-        const snap = await loadAll();
+        const snap = await loadAll(acx);
         this.snap = snap;
         this.lastSeenPing = snap.updatedAt;
         this.statsCache.clear();

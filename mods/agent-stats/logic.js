@@ -364,7 +364,7 @@ function buildSessionsFromEvents(source, events, metaBySid = new Map()) {
  * OpenCode SQLite messages + sessions (+ optional tool counts per message).
  * Handles both v2 (`session_v2`/`message_v2`/`session_part`) and v1 (`session`/`message`/`part`) shapes.
  */
-export function parseOpenCodeStats(msgRows, sessionRows = [], toolCountRows = []) {
+function openCodeParseContext(sessionRows, toolCountRows) {
   const metaBySid = new Map();
   for (const s of Array.isArray(sessionRows) ? sessionRows : []) {
     if (!s || !s.id) continue;
@@ -375,71 +375,93 @@ export function parseOpenCodeStats(msgRows, sessionRows = [], toolCountRows = []
       lastAt: normalizeTs(s.updated) || normalizeTs(s.created),
     });
   }
-
   const toolsByMsg = new Map();
   for (const r of Array.isArray(toolCountRows) ? toolCountRows : []) {
     if (!r || !r.mid) continue;
     toolsByMsg.set(String(r.mid), intNum(r.cnt));
   }
+  return { metaBySid, toolsByMsg, seenMsgs: new Set() };
+}
 
+function openCodeRowToEvent(row, ctx) {
+  if (!row || typeof row !== "object") return null;
+  const mid = row.id != null ? String(row.id) : null;
+  if (mid) {
+    if (ctx.seenMsgs.has(mid)) return null;
+    ctx.seenMsgs.add(mid);
+  }
+  let data = row.data;
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch { return null; }
+  }
+  if (!data || typeof data !== "object") return null;
+  const role = String(row.type ?? data.role ?? "").toLowerCase();
+  if (role !== "assistant") return null;
+
+  const sid = row.sid != null ? String(row.sid) : (data.sessionID ? String(data.sessionID) : null);
+  const meta = sid ? ctx.metaBySid.get(sid) : null;
+  const ts = normalizeTs(row.ts) || normalizeTs(data.time?.completed) || normalizeTs(data.time?.created) || meta?.lastAt || 0;
+  if (!ts) return null;
+
+  const tokens = data.tokens && typeof data.tokens === "object" ? data.tokens : {};
+  const cache = tokens.cache && typeof tokens.cache === "object" ? tokens.cache : {};
+  const modelRaw =
+    (typeof data.modelID === "string" && data.modelID) ||
+    (typeof data.model === "string" && data.model) ||
+    (typeof data.model?.modelID === "string" && data.model.modelID) ||
+    (typeof data.model?.id === "string" && data.model.id) ||
+    "unknown";
+  const providerRaw =
+    (typeof data.providerID === "string" && data.providerID) ||
+    (typeof data.model?.providerID === "string" && data.model.providerID) ||
+    "";
+  const providerPrefix = providerRaw ? `${providerRaw}/` : "";
+  const model = modelRaw.includes("/") ? modelRaw : `${providerPrefix}${modelRaw}`;
+  const reportedCost = num(data.cost);
+
+  return finalizeEvent({
+    source: "opencode",
+    sid,
+    ts,
+    model,
+    dir: meta?.dir || (typeof data.path?.cwd === "string" ? data.path.cwd : null),
+    title: meta?.title || null,
+    inputTokens: tokens.input,
+    outputTokens: tokens.output,
+    cacheReadTokens: cache.read ?? tokens.cacheRead ?? tokens.cache_read,
+    cacheWriteTokens: cache.write ?? tokens.cacheWrite ?? tokens.cache_write,
+    reasoningTokens: tokens.reasoning,
+    toolCalls: mid ? (ctx.toolsByMsg.get(mid) ?? 0) : 0,
+    turns: 1,
+    reportedCost: reportedCost > 0 ? reportedCost : undefined,
+  });
+}
+
+export function parseOpenCodeStats(msgRows, sessionRows = [], toolCountRows = []) {
+  const ctx = openCodeParseContext(sessionRows, toolCountRows);
   const events = [];
-  const seenMsgs = new Set();
   for (const row of Array.isArray(msgRows) ? msgRows : []) {
-    if (!row || typeof row !== "object") continue;
-    const mid = row.id != null ? String(row.id) : null;
-    if (mid) {
-      if (seenMsgs.has(mid)) continue;
-      seenMsgs.add(mid);
-    }
-    let data = row.data;
-    if (typeof data === "string") {
-      try { data = JSON.parse(data); } catch { continue; }
-    }
-    if (!data || typeof data !== "object") continue;
-    const role = String(row.type ?? data.role ?? "").toLowerCase();
-    if (role !== "assistant") continue;
-
-    const sid = row.sid != null ? String(row.sid) : (data.sessionID ? String(data.sessionID) : null);
-    const meta = sid ? metaBySid.get(sid) : null;
-    const ts = normalizeTs(row.ts) || normalizeTs(data.time?.completed) || normalizeTs(data.time?.created) || meta?.lastAt || 0;
-    if (!ts) continue;
-
-    const tokens = data.tokens && typeof data.tokens === "object" ? data.tokens : {};
-    const cache = tokens.cache && typeof tokens.cache === "object" ? tokens.cache : {};
-    const modelRaw =
-      (typeof data.modelID === "string" && data.modelID) ||
-      (typeof data.model === "string" && data.model) ||
-      (typeof data.model?.modelID === "string" && data.model.modelID) ||
-      (typeof data.model?.id === "string" && data.model.id) ||
-      "unknown";
-    const providerRaw =
-      (typeof data.providerID === "string" && data.providerID) ||
-      (typeof data.model?.providerID === "string" && data.model.providerID) ||
-      "";
-    const providerPrefix = providerRaw ? `${providerRaw}/` : "";
-    const model = modelRaw.includes("/") ? modelRaw : `${providerPrefix}${modelRaw}`;
-    const reportedCost = num(data.cost);
-
-    const ev = finalizeEvent({
-      source: "opencode",
-      sid,
-      ts,
-      model,
-      dir: meta?.dir || (typeof data.path?.cwd === "string" ? data.path.cwd : null),
-      title: meta?.title || null,
-      inputTokens: tokens.input,
-      outputTokens: tokens.output,
-      cacheReadTokens: cache.read ?? tokens.cacheRead ?? tokens.cache_read,
-      cacheWriteTokens: cache.write ?? tokens.cacheWrite ?? tokens.cache_write,
-      reasoningTokens: tokens.reasoning,
-      toolCalls: mid ? (toolsByMsg.get(mid) ?? 0) : 0,
-      turns: 1,
-      reportedCost: reportedCost > 0 ? reportedCost : undefined,
-    });
+    const ev = openCodeRowToEvent(row, ctx);
     if (ev) events.push(ev);
   }
+  return { events, sessions: buildSessionsFromEvents("opencode", events, ctx.metaBySid) };
+}
 
-  return { events, sessions: buildSessionsFromEvents("opencode", events, metaBySid) };
+// Async variant for Herdr's runtime: its cx.spawn tasks stop progressing after
+// roughly a second of uninterrupted synchronous work, so large parses must
+// yield (via `yieldFn`, e.g. a cx.timer.after(0) promise) between batches.
+export async function parseOpenCodeStatsAsync(msgRows, sessionRows = [], toolCountRows = [], { batchSize = 250, yieldFn = null } = {}) {
+  const ctx = openCodeParseContext(sessionRows, toolCountRows);
+  const events = [];
+  const rows = Array.isArray(msgRows) ? msgRows : [];
+  for (let i = 0; i < rows.length; i += batchSize) {
+    for (let j = i; j < Math.min(i + batchSize, rows.length); j++) {
+      const ev = openCodeRowToEvent(rows[j], ctx);
+      if (ev) events.push(ev);
+    }
+    if (yieldFn && i + batchSize < rows.length) await yieldFn();
+  }
+  return { events, sessions: buildSessionsFromEvents("opencode", events, ctx.metaBySid) };
 }
 
 /**
