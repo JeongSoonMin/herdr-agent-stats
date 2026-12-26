@@ -19,6 +19,7 @@ import {
 import * as L from "./logic.js";
 
 const POLL_MS = 60_000;
+const LOAD_TIMEOUT_MS = 45_000; // a load slower than this is treated as stuck (see watchdog in refresh)
 const TRANSCRIPT_DAYS = 90;    // covers 12-week heatmap (84 days) + margin
 const TRANSCRIPT_FILES = 120;  // per source; unchanged files hit the stat cache
 const MAX_OPENCODE_MSGS = 6000;
@@ -32,6 +33,15 @@ const claudeCache = new Map();
 const codexCache = new Map();
 const agyCache = { files: new Map(), meta: null, metaKey: null };
 let loadInFlight = null;
+let loadGen = 0; // bumped on every new load and on watchdog invalidation
+
+// Drop the in-flight marker so the next refresh starts a fresh load instead
+// of joining one that may never settle. A stale load's `finally` is guarded
+// by generation, so it cannot clear the replacement flight.
+function invalidateLoad() {
+  loadGen++;
+  loadInFlight = null;
+}
 
 // ------------------------------------------------------------------ loaders
 
@@ -411,6 +421,7 @@ async function loadAntigravity(yieldFn) {
 async function loadAll(cx) {
   if (loadInFlight) return loadInFlight;
   const yieldFn = makeYieldFn(cx);
+  const gen = ++loadGen;
   loadInFlight = (async () => {
     const keys = ["claude", "codex", "antigravity", "opencode", "hermes"];
     const results = await Promise.allSettled([
@@ -435,13 +446,17 @@ async function loadAll(cx) {
         errors.push(`${L.SOURCE_LABELS[key]}: ${firstLine(res.reason?.message ?? res.reason)}`);
       }
     });
+    if (yieldFn) await yieldFn();
     const now = Date.now();
     const rollup = L.rollupEvents(events, now);
     if (yieldFn) await yieldFn();
-    const precomputed = {
-      "today:all": L.aggregateRollup(rollup, sessions, { range: "today", source: "all", now }),
-      "7d:all": L.aggregateRollup(rollup, sessions, { range: "7d", source: "all", now }),
-    };
+    // Yield between the two aggregations as well: each rebuilds heatmaps and
+    // sorts, and running them back-to-back after rollup can exceed the
+    // host's uninterrupted-work budget and stall the spawn task.
+    const todayAll = L.aggregateRollup(rollup, sessions, { range: "today", source: "all", now });
+    if (yieldFn) await yieldFn();
+    const weekAll = L.aggregateRollup(rollup, sessions, { range: "7d", source: "all", now });
+    const precomputed = { "today:all": todayAll, "7d:all": weekAll };
     const snap = {
       rollup,
       sessions,
@@ -455,7 +470,7 @@ async function loadAll(cx) {
     try { setShared(PING_KEY, snap.updatedAt); } catch { /* store unavailable */ }
     return snap;
   })().finally(() => {
-    loadInFlight = null;
+    if (gen === loadGen) loadInFlight = null;
   });
   return loadInFlight;
 }
@@ -522,6 +537,8 @@ export default class AgentStats extends View {
     this.sessionSort = "recent"; // recent | tokens | cost
     this.sessionQuery = "";
     this.loading = false;
+    this.loadStartedAt = 0;
+    this.refreshSeq = 0;
     this.lastSeenPing = 0;
     this.wasHidden = false;
     this.snap = sharedSnapshot;
@@ -543,6 +560,14 @@ export default class AgentStats extends View {
 
     this.refresh(cx);
     cx.timer.every(POLL_MS, (tcx) => {
+      // Watchdog: if the previous spawn task never settled (host interrupt
+      // budget, a hung exec), `loading` would otherwise stay true forever
+      // and every later tick would bail out — freezing the chip on a stale
+      // snapshot. Reset and let this tick retry.
+      if (this.loading && Date.now() - this.loadStartedAt > LOAD_TIMEOUT_MS) {
+        this.loading = false;
+        invalidateLoad();
+      }
       if (window()?.visible === false) return;
       if (!this.isWindow && !this.panelVisible()) {
         this.wasHidden = true;
@@ -597,20 +622,31 @@ export default class AgentStats extends View {
   }
 
   refresh(cx) {
+    // Same stuck-load guard as the poll timer, so a manual refresh can also
+    // recover instead of being swallowed by a `loading` flag that never clears.
+    if (this.loading && Date.now() - this.loadStartedAt > LOAD_TIMEOUT_MS) {
+      this.loading = false;
+      invalidateLoad();
+    }
     if (this.loading) return;
     this.loading = true;
+    this.loadStartedAt = Date.now();
+    const token = ++this.refreshSeq;
     if (this.wasHidden) this.wasHidden = false;
     try { cx.notify(); } catch { /* view gone */ }
     cx.spawn(async (acx) => {
       try {
         const snap = await loadAll(acx);
+        if (token !== this.refreshSeq) return; // superseded by a watchdog retry
         this.snap = snap;
         this.lastSeenPing = snap.updatedAt;
         this.statsCache.clear();
       } catch (e) {
+        if (token !== this.refreshSeq) return;
         const prev = this.snap ?? { rollup: null, sessions: [], precomputed: {}, eventCount: 0, sourceHealth: {} };
         this.snap = { ...prev, errors: [`agent-stats: ${firstLine(e?.message ?? e)}`], updatedAt: Date.now() };
       }
+      if (token !== this.refreshSeq) return;
       this.loading = false;
       try { acx.notify(); } catch { /* view gone */ }
     });

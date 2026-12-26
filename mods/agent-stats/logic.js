@@ -291,8 +291,7 @@ function finalizeEvent(raw) {
   };
 }
 
-function buildSessionsFromEvents(source, events, metaBySid = new Map()) {
-  const map = new Map();
+function accumulateSessions(map, events, metaBySid, source) {
   for (const ev of events) {
     if (!ev) continue;
     const sid = ev.sid || `unknown:${ev.day}`;
@@ -321,6 +320,9 @@ function buildSessionsFromEvents(source, events, metaBySid = new Map()) {
     s.modelCounts.set(ev.model, prevM + Math.max(1, totalTokensOf(ev)));
     addInto(s, ev);
   }
+}
+
+function finalizeSessionMap(map) {
   const out = [];
   for (const s of map.values()) {
     let bestModel = "unknown";
@@ -356,6 +358,24 @@ function buildSessionsFromEvents(source, events, metaBySid = new Map()) {
     });
   }
   return out;
+}
+
+function buildSessionsFromEvents(source, events, metaBySid = new Map()) {
+  const map = new Map();
+  accumulateSessions(map, Array.isArray(events) ? events : [], metaBySid, source);
+  return finalizeSessionMap(map);
+}
+
+// Async variant for Herdr's runtime: yields between batches so a large
+// history (5k+ events) never stalls a cx.spawn task.
+export async function buildSessionsFromEventsAsync(source, events, metaBySid = new Map(), { batchSize = 500, yieldFn = null } = {}) {
+  const map = new Map();
+  const rows = Array.isArray(events) ? events : [];
+  for (let i = 0; i < rows.length; i += batchSize) {
+    accumulateSessions(map, rows.slice(i, Math.min(i + batchSize, rows.length)), metaBySid, source);
+    if (yieldFn && i + batchSize < rows.length) await yieldFn();
+  }
+  return finalizeSessionMap(map);
 }
 
 // ------------------------------------------------------------- source parsers
@@ -461,7 +481,8 @@ export async function parseOpenCodeStatsAsync(msgRows, sessionRows = [], toolCou
     }
     if (yieldFn && i + batchSize < rows.length) await yieldFn();
   }
-  return { events, sessions: buildSessionsFromEvents("opencode", events, ctx.metaBySid) };
+  const sessions = await buildSessionsFromEventsAsync("opencode", events, ctx.metaBySid, { yieldFn });
+  return { events, sessions };
 }
 
 /**
