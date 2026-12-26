@@ -1,4 +1,4 @@
-# Agent Stats (agent-stats)
+# Agent Stats
 
 A read-only usage, cost, activity and 12-week heatmap dashboard for Herdr coding agents (Claude Code, Codex, Antigravity, OpenCode and Hermes). One mod renders as a sidebar chip, a chrome-free side panel, or an 840×680 floating window.
 
