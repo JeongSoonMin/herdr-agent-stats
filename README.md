@@ -6,7 +6,7 @@ Works as a **sidebar chip**, a **side panel**, or an **840×680 floating window*
 
 ![Agent Stats intro card](preview.png)
 
-*The image above is the intro card — headline, feature pills and a live screenshot — and the preview the Herdr gallery shows.*
+*The image above is the intro card — headline, feature pills and a sample-data dashboard mock — and the preview the Herdr gallery shows. The dashboard figures in the preview are sample data, not real usage.*
 
 ## Quick Install (via Herdr Agent)
 
