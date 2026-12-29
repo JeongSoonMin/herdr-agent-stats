@@ -86,7 +86,8 @@ done | sort -rn | head -"$4"`, "agent-stats-scan", root, pattern, String(days), 
     try {
       const r = await exec(
         "powershell",
-        ["-NoProfile", "-Command", `$ErrorActionPreference='SilentlyContinue'
+        ["-NoProfile", "-Command", `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$ErrorActionPreference='SilentlyContinue'
 $cut=(Get-Date).AddDays(-${days})
 Get-ChildItem -LiteralPath '${root.replace(/'/g, "''")}' -Recurse -Depth 5 -File |
   Where-Object { $_.Name -like '${pattern.replace(/'/g, "''")}' -and $_.LastWriteTime -ge $cut } |
@@ -160,7 +161,9 @@ async function execSqlite(args) {
   for (const cmd of sqliteCandidates()) {
     try {
       const r = await exec(cmd, args, { timeout: 20000 });
-      sqliteCommand = cmd;
+      // Only remember a candidate that actually ran successfully, so a
+      // bundled exe that spawns but errors (e.g. blocked) still falls back.
+      if (r.code === 0) sqliteCommand = cmd;
       return r;
     } catch (e) {
       lastErr = e;
