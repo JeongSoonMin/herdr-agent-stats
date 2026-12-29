@@ -1594,6 +1594,25 @@ export function formatWhen(ts, now = Date.now()) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+// A layout block without explicit props defaults to the compact sidebar chip;
+// only the overlay window or an explicit panel:true renders the full dashboard.
+export function isSidebarChip(p) {
+  const props = p ?? {};
+  return Boolean(props.chip) || (!props.overlay && !props.panel);
+}
+
+// Candidates for the sqlite3 CLI, in order. On Windows the mod ships an
+// official Win64 sqlite3.exe under its mod folder because SQLite is not on
+// PATH by default there; a system sqlite3 still works as a fallback.
+export function sqliteExecutableCandidates(platform, appHome) {
+  if (platform !== "windows") return ["sqlite3"];
+  const out = [];
+  const app = String(appHome ?? "").replace(/[\\/]+$/, "").replace(/\//g, "\\");
+  if (app) out.push(`${app}\\mods\\agent-stats\\bin\\sqlite3.exe`);
+  out.push("sqlite3");
+  return out;
+}
+
 export function isModVisibleInLayout(root, mod) {
   let found = null;
   const walk = (node, ancestorHidden) => {

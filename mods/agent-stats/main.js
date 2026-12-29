@@ -1,7 +1,8 @@
 // Agent Stats (agent-stats): local coding-agent token, cost, session,
 // tool-call, activity chart, and 12-week heatmap dashboard for Herdr.
 // Supports three mount modes:
-//   - Sidebar chip (`props: { chip: true }`): compact Today summary + 7d mini bars
+//   - Sidebar chip (default for a layout block, or `props: { chip: true }`):
+//     compact Today summary + 7d mini bars
 //   - Side panel (`props: { panel: true }`): full dashboard without window chrome
 //   - Window overlay (`mod.open:agent-stats`, 840×680): full interactive dashboard
 //
@@ -13,7 +14,7 @@ import * as fs from "fs/promises";
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
-  checking, closeOverlay, exec, home, layout, props, run,
+  appHome, checking, closeOverlay, exec, home, layout, props, run,
   setShared, shared, terminals, theme, window,
 } from "herdr";
 import * as L from "./logic.js";
@@ -142,8 +143,38 @@ async function statInfo(path) {
   }
 }
 
+// On Windows `sqlite3` is not on PATH by default, so the mod ships an official
+// Win64 sqlite3 CLI (mods/agent-stats/bin/sqlite3.exe) and tries it first.
+// A system `sqlite3` still works as a fallback or on macOS/Linux.
+let sqliteCommand = null;
+
+function sqliteCandidates() {
+  let app = null;
+  try { app = appHome(); } catch { /* appHome unavailable */ }
+  return L.sqliteExecutableCandidates(window()?.platform, app);
+}
+
+async function execSqlite(args) {
+  if (sqliteCommand) return exec(sqliteCommand, args, { timeout: 20000 });
+  let lastErr = null;
+  for (const cmd of sqliteCandidates()) {
+    try {
+      const r = await exec(cmd, args, { timeout: 20000 });
+      sqliteCommand = cmd;
+      return r;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  const msg = String(lastErr?.message ?? lastErr ?? "sqlite3 failed");
+  if (/sqlite3|ENOENT|not found|no such file|cannot find|not recognized/i.test(msg)) {
+    throw new Error("sqlite3 is not available (bundled Windows sqlite3.exe missing?)");
+  }
+  throw new Error(firstLine(msg));
+}
+
 async function sqliteJson(db, sql) {
-  const runOnce = (args) => exec("sqlite3", args, { timeout: 20000 });
+  const runOnce = (args) => execSqlite(args);
   let r;
   try {
     r = await runOnce(["-readonly", "-json", "-cmd", ".timeout 1500", db, sql]);
@@ -154,7 +185,9 @@ async function sqliteJson(db, sql) {
     }
   } catch (e) {
     const msg = String(e?.message ?? e ?? "sqlite3 failed");
-    if (/sqlite3|ENOENT|not found|no such file/i.test(msg)) throw new Error("sqlite3 CLI is not available");
+    if (/sqlite3 is not available|sqlite3|ENOENT|not found|no such file|cannot find|not recognized/i.test(msg)) {
+      throw new Error(msg.startsWith("sqlite3 is not available") ? msg : "sqlite3 is not available");
+    }
     throw new Error(firstLine(msg));
   }
   if (r.code !== 0) {
@@ -529,7 +562,10 @@ function stackedBarSegments(t, bySource, total, maxTotal, barHeight) {
 export default class AgentStats extends View {
   init(_props, cx) {
     this.p = props() ?? {};
-    this.isChip = Boolean(this.p.chip);
+    // A layout block without props defaults to the compact sidebar chip; the
+    // full dashboard in a sidebar is what made older/misconfigured layouts
+    // look like the detail window. The overlay and explicit panel opt out.
+    this.isChip = L.isSidebarChip(this.p);
     this.isWindow = Boolean(this.p.overlay);
     this.range = "7d";
     this.source = "all";

@@ -19,14 +19,14 @@ Or paste the link into Herdr's mod manager: `herdr.dev/mods/JeongSoonMin/herdr-a
 ## Requirements
 
 - **Herdr** desktop app with mod support.
-- **`sqlite3` CLI on `PATH`** for the OpenCode and Hermes sources (ships with macOS; on Linux install your distro's `sqlite3` package; on Windows install e.g. `winget install SQLite.SQLite`). The other three sources work without it.
+- **SQLite** for the OpenCode and Hermes sources (the other three sources work without it): macOS ships with `sqlite3`; on Linux install your distro's `sqlite3` package; on Windows no separate install is needed because the mod bundles the official Win64 `sqlite3.exe` in `mods/agent-stats/bin/` and uses it automatically. A system `sqlite3` on `PATH` also works.
 - **No Node.js runtime is needed to use the mod** (it is pure QuickJS inside Herdr). Node 18+ is only required to run `npm test` for development.
 
 ## Manual Installation
 
-1. Copy `mods/agent-stats/` → `~/.config/herdr-app/mods/agent-stats/`
+1. Copy `mods/agent-stats/` (including `bin/sqlite3.exe` on Windows) → `~/.config/herdr-app/mods/agent-stats/`
 2. The mod is `place: "none"` — it opens via command palette (*Open agent stats*) or anywhere a layout mounts it:
-   - **Sidebar chip** (compact Today card + 7d mini stacked bars; only the `↗` button opens the window):
+   - **Sidebar chip** (default for a layout block; compact Today card + 7d mini stacked bars; only the `↗` button opens the window):
      ```json
      {
        "id": "agent-stats",
@@ -54,7 +54,7 @@ Or paste the link into Herdr's mod manager: `herdr.dev/mods/JeongSoonMin/herdr-a
   - **Claude Code** (`~/.claude/projects/<project>/*.jsonl`) — deduplicates streaming chunks by `message.id` and unions `tool_use` ids.
   - **Codex** (`~/.codex/sessions/**/*.jsonl`) — diffs cumulative `total_token_usage` (falling back to `last_token_usage`) and subtracts `cached_input_tokens` so input tokens are never double-counted.
   - **Antigravity (`agy`)** (`~/.gemini/antigravity-cli/brain/.../transcript.jsonl`, fallback `transcript_full.jsonl`) + `cache/conversation_metadata.json` for titles and workspace paths.
-  - **OpenCode** (`~/.local/share/opencode/opencode.db`) — probes `session_message` (and legacy `message_v2`/`message`) plus `session_v2`/`session` and `session_part`/`part` via `sqlite3 -readonly -json`.
+  - **OpenCode** (`~/.local/share/opencode/opencode.db`) — probes `session_message` (and legacy `message_v2`/`message`) plus `session_v2`/`session` and `session_part`/`part` via `sqlite3 -readonly -json` (bundled on Windows).
   - **Hermes** (`~/.hermes/state.db`) — probes `sessions`/`messages` columns via `PRAGMA table_info`.
 - **Ranges & filters:** `Today` (24h hourly bar chart), `7d`, `30d`, `All`, plus per-source pills.
 - **12-week heatmap & streak:** Mon–Sun activity grid colored with your theme's accent opacity, plus current (yesterday-grace) and longest streak.

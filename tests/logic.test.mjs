@@ -11,6 +11,7 @@ import {
   computeStreak, heatmapLevel, buildHeatmap, aggregateStats, rollupEvents, aggregateRollup, filterSessions,
   matchTerminalForSession, formatTokens, formatInt, formatUsd, formatCompactUsd,
   shortModelName, formatDayShort, formatAgo, formatWhen, isModVisibleInLayout,
+  isSidebarChip, sqliteExecutableCandidates,
 } from "../mods/agent-stats/logic.js";
 
 // ------------------------------------------------------------------ utilities
@@ -391,4 +392,24 @@ test("formatting helpers and layout visibility check behave cleanly", () => {
   tree.children[0].active = "stats";
   assert.equal(isModVisibleInLayout(tree, "agent-stats"), true);
   assert.equal(isModVisibleInLayout(tree, "other-mod"), true);
+});
+
+test("isSidebarChip defaults layout blocks to chip and keeps panel/overlay full", () => {
+  assert.equal(isSidebarChip({}), true);
+  assert.equal(isSidebarChip({ chip: true }), true);
+  assert.equal(isSidebarChip({ panel: true }), false);
+  assert.equal(isSidebarChip({ overlay: "agent-stats-window" }), false);
+});
+
+test("sqliteExecutableCandidates prefers bundled Windows sqlite3 with PATH fallback", () => {
+  assert.deepEqual(sqliteExecutableCandidates("macos", "/Users/me"), ["sqlite3"]);
+  assert.deepEqual(sqliteExecutableCandidates("windows", "C:\\Users\\me\\.config\\herdr-app"), [
+    "C:\\Users\\me\\.config\\herdr-app\\mods\\agent-stats\\bin\\sqlite3.exe",
+    "sqlite3",
+  ]);
+  assert.deepEqual(sqliteExecutableCandidates("windows", "C:/Users/me/herdr-app/"), [
+    "C:\\Users\\me\\herdr-app\\mods\\agent-stats\\bin\\sqlite3.exe",
+    "sqlite3",
+  ]);
+  assert.deepEqual(sqliteExecutableCandidates("windows", ""), ["sqlite3"]);
 });
