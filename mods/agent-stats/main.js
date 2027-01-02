@@ -517,8 +517,12 @@ async function loadAll(cx) {
       sourceHealth,
       updatedAt: now,
     };
-    sharedSnapshot = snap;
-    try { setShared(PING_KEY, snap.updatedAt); } catch { /* store unavailable */ }
+    // A watchdog-invalidated load may finish after a fresher one started;
+    // publishing it would overwrite the fresh snapshot with stale data.
+    if (gen === loadGen) {
+      sharedSnapshot = snap;
+      try { setShared(PING_KEY, snap.updatedAt); } catch { /* store unavailable */ }
+    }
     return snap;
   })().finally(() => {
     if (gen === loadGen) loadInFlight = null;
