@@ -199,7 +199,8 @@ async function sqliteJson(db, sql) {
     // `PRAGMA query_only=ON` can still let SQLite create/update -shm/-wal
     // next to the live DB, so the read-only promise would not hold.
     if (r.code !== 0 && /unable to open database file/i.test(`${r.stderr ?? ""}\n${r.stdout ?? ""}`)) {
-      r = await runOnce(["-json", "-cmd", ".timeout 1500", `file:${db}?mode=ro&immutable=1`, sql]);
+      const uriPath = String(db).replace(/\\/g, "/").replace(/%/g, "%25").replace(/\?/g, "%3f").replace(/#/g, "%23");
+      r = await runOnce(["-json", "-cmd", ".timeout 1500", `file:${uriPath}?mode=ro&immutable=1`, sql]);
     }
   } catch (e) {
     const msg = String(e?.message ?? e ?? "sqlite3 failed");
