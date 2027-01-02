@@ -15,7 +15,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
   appHome, checking, closeOverlay, exec, home, layout, props, run,
-  setShared, shared, terminals, theme, window,
+  setShared, shared, terminals, theme, window, settings,
 } from "herdr";
 import * as L from "./logic.js";
 
@@ -51,8 +51,20 @@ function firstLine(s) {
 }
 
 let shAvailable = null;
+// Native Windows has no POSIX sh, but WSL keeps platform "windows" while the
+// home is a Linux distro — there sh/find/stat exist.
+function isNativeWindows() {
+  try {
+    if (window()?.platform !== "windows") return false;
+    // WSL: platform stays "windows" but settings().wsl says it's a distro.
+    return !settings()?.wsl;
+  } catch {
+    return false;
+  }
+}
+
 async function posixSh() {
-  if (window()?.platform === "windows") return false;
+  if (isNativeWindows()) return false;
   if (shAvailable === null) {
     try {
       const r = await exec("sh", ["-c", "exit 0"], { timeout: 5000 });
@@ -106,7 +118,8 @@ Get-ChildItem -LiteralPath '${root.replace(/'/g, "''")}' -Recurse -Depth 5 -File
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
     const parts = line.slice(0, tab).trim().split(/\s+/);
-    const path = line.slice(tab + 1);
+    // PowerShell prints CRLF; strip the trailing "\r" from the path.
+    const path = line.slice(tab + 1).replace(/\r$/, "");
     if (!path || parts.length < 2) continue;
     const epoch = Number(parts[0]);
     const size = Number(parts[1]);
@@ -181,10 +194,12 @@ async function sqliteJson(db, sql) {
   let r;
   try {
     r = await runOnce(["-readonly", "-json", "-cmd", ".timeout 1500", db, sql]);
-    // WAL-mode DBs with no active -shm file fail under `-readonly` with error 14;
-    // fall back to a normal open guarded by `PRAGMA query_only=ON` (still read-only).
+    // WAL-mode DBs with no active -shm file fail under `-readonly` with error 14.
+    // Query an immutable read-only URI instead: a plain open guarded by
+    // `PRAGMA query_only=ON` can still let SQLite create/update -shm/-wal
+    // next to the live DB, so the read-only promise would not hold.
     if (r.code !== 0 && /unable to open database file/i.test(`${r.stderr ?? ""}\n${r.stdout ?? ""}`)) {
-      r = await runOnce(["-json", "-cmd", "PRAGMA query_only=ON;", "-cmd", ".timeout 1500", db, sql]);
+      r = await runOnce(["-json", "-cmd", ".timeout 1500", `file:${db}?mode=ro&immutable=1`, sql]);
     }
   } catch (e) {
     const msg = String(e?.message ?? e ?? "sqlite3 failed");
